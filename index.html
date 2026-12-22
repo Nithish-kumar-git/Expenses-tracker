@@ -3,93 +3,138 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="A private income and expense tracker that keeps everything in your browser." />
+  <meta name="theme-color" content="#0f6b4f" />
   <title>Home Budget</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="app">
-    <!-- Login Page -->
-    <section id="login-page" class="page active">
-      <h2>Login</h2>
-      <form id="login-form">
-        <label for="username">Username:</label>
-        <input type="text" id="username" required placeholder="Enter your username" />
-        
-        <label for="password">Password:</label>
-        <input type="password" id="password" required placeholder="Enter your password" />
-        
-        <button type="button" id="generate-password">Generate Password</button>
-        <button type="submit">Login</button>
+  <!-- Profile picker -->
+  <main id="welcome" class="welcome" hidden>
+    <div class="welcome-inner">
+      <img src="favicon.svg" alt="" width="48" height="48" />
+      <h1>Home Budget</h1>
+      <p>Track what comes in and what goes out. Everything stays in this browser, with no account and no server.</p>
+      <form id="profile-form" class="panel">
+        <label for="profile-name">Your name</label>
+        <input id="profile-name" type="text" maxlength="40" autocomplete="off" required />
+        <p class="hint">Used only to keep separate budgets on this device. It is not a password-protected login. If you used this app before, enter the same username to see your entries.</p>
+        <button type="submit" class="primary">Open my budget</button>
       </form>
-    </section>
+    </div>
+  </main>
 
-    <!-- Main App Pages -->
-    <section id="main-app" class="hidden">
-      <nav>
-        <ul class="nav-list">
-          <li><a href="#" data-page="budget-summary" class="nav-link active">Budget Summary</a></li>
-          <li><a href="#" data-page="income-tracker" class="nav-link">Income Tracker</a></li>
-          <li><a href="#" data-page="expenses-tracker" class="nav-link">Expenses Tracker</a></li>
-          <li><a href="#" data-page="transaction-history" class="nav-link">Transaction History</a></li>
-          <li><button id="logout-btn" class="logout-btn">Logout</button></li>
-        </ul>
-      </nav>
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <span class="brand"><img src="favicon.svg" alt="" width="28" height="28" /> Home Budget</span>
+        <nav aria-label="Pages">
+          <button type="button" class="tab" data-page="overview" aria-current="page">Overview</button>
+          <button type="button" class="tab" data-page="history">History</button>
+          <button type="button" class="tab" data-page="tools">Tools</button>
+        </nav>
+        <button type="button" id="switch-profile" class="quiet"></button>
+      </div>
+    </header>
 
-      <main>
-        <!-- Budget Summary Page -->
-        <section id="budget-summary" class="page-content active">
-          <h2>Budget Summary</h2>
-          <div class="summary-cards">
-            <div class="card income-card">
-              <h3>Income</h3>
-              <p id="total-income">0 USD</p>
+    <main class="content">
+      <section id="overview" class="page">
+        <div class="page-head">
+          <h1 id="period-title">This month</h1>
+          <label class="inline">Period
+            <select id="period"></select>
+          </label>
+        </div>
+
+        <dl class="summary">
+          <div><dt>Income</dt><dd id="total-income" class="income"></dd></div>
+          <div><dt>Expenses</dt><dd id="total-expenses" class="expense"></dd></div>
+          <div class="balance"><dt>Balance</dt><dd id="balance"></dd></div>
+        </dl>
+
+        <div class="columns">
+          <form id="entry-form" class="panel" novalidate>
+            <h2>Add an entry</h2>
+            <fieldset class="switch">
+              <legend class="sr-only">Type</legend>
+              <label><input type="radio" name="type" value="expense" checked /><span>Expense</span></label>
+              <label><input type="radio" name="type" value="income" /><span>Income</span></label>
+            </fieldset>
+            <label for="amount">Amount</label>
+            <input id="amount" type="number" inputmode="decimal" min="0.01" step="0.01" required />
+            <label for="description">Description</label>
+            <input id="description" type="text" maxlength="80" autocomplete="off" required />
+            <div class="pair">
+              <div><label for="category">Category</label><select id="category"></select></div>
+              <div><label for="date">Date</label><input id="date" type="date" required /></div>
             </div>
-            <div class="card expenses-card">
-              <h3>Expenses</h3>
-              <p id="total-expenses">0 USD</p>
-            </div>
-            <div class="card balance-card">
-              <h3>Balance</h3>
-              <p id="balance">0 USD</p>
+            <p id="entry-error" class="error" role="alert" hidden></p>
+            <button type="submit" class="primary" id="entry-submit">Add expense</button>
+          </form>
+
+          <div class="panel">
+            <h2>Where it went</h2>
+            <ul id="categories" class="bars"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="history" class="page" hidden>
+        <div class="page-head">
+          <h1>History</h1>
+          <div class="filters">
+            <label class="inline"><span class="sr-only">Search</span>
+              <input id="search" type="search" placeholder="Search description" /></label>
+            <label class="inline"><span class="sr-only">Type</span>
+              <select id="filter-type">
+                <option value="all">All entries</option>
+                <option value="income">Income</option>
+                <option value="expense">Expenses</option>
+              </select></label>
+          </div>
+        </div>
+        <ul id="entries" class="entries panel"></ul>
+      </section>
+
+      <section id="tools" class="page" hidden>
+        <div class="page-head"><h1>Tools</h1></div>
+        <div class="columns">
+          <div class="panel">
+            <h2>Password generator</h2>
+            <p>Creates a random password in your browser. It is not saved anywhere.</p>
+            <label for="password-length">Length: <output id="length-value">16</output></label>
+            <input id="password-length" type="range" min="12" max="40" value="16" />
+            <output id="password" class="password" aria-live="polite"></output>
+            <div class="actions">
+              <button type="button" id="generate" class="primary">Generate</button>
+              <button type="button" id="copy" disabled>Copy</button>
             </div>
           </div>
-        </section>
-
-        <!-- Income Tracker Page -->
-        <section id="income-tracker" class="page-content">
-          <h2>Income Tracker</h2>
-          <form id="income-form" class="transaction-form">
-            <input type="text" id="income-description" placeholder="Income description" required />
-            <input type="number" id="income-amount" placeholder="Amount (USD)" min="0.01" step="0.01" required />
-            <button type="submit">Add Income</button>
-          </form>
-          <ul id="income-list" class="transaction-list"></ul>
-        </section>
-
-        <!-- Expenses Tracker Page -->
-        <section id="expenses-tracker" class="page-content">
-          <h2>Expenses Tracker</h2>
-          <form id="expenses-form" class="transaction-form">
-            <input type="text" id="expense-description" placeholder="Expense description" required />
-            <input type="number" id="expense-amount" placeholder="Amount (USD)" min="0.01" step="0.01" required />
-            <button type="submit">Add Expense</button>
-          </form>
-          <ul id="expenses-list" class="transaction-list"></ul>
-        </section>
-
-        <!-- Transaction History Page -->
-        <section id="transaction-history" class="page-content">
-          <h2>Transaction History</h2>
-          <ul id="transaction-list" class="transaction-list"></ul>
-        </section>
-      </main>
-
-      <footer>
-        <p>© 2025 Home Budget. All rights reserved.</p>
-      </footer>
-    </section>
+          <div class="panel">
+            <h2>Your data</h2>
+            <label for="currency">Currency</label>
+            <select id="currency">
+              <option value="INR">Indian rupee (INR)</option>
+              <option value="USD">US dollar (USD)</option>
+              <option value="EUR">Euro (EUR)</option>
+              <option value="GBP">Pound sterling (GBP)</option>
+            </select>
+            <p class="hint">Changes the symbol only. Amounts are not converted.</p>
+            <button type="button" id="export">Download as CSV</button>
+            <p class="hint">Clearing your browser data deletes your entries, so download a copy now and then.</p>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
 
+  <div id="toast" class="toast" role="status" hidden>
+    <span id="toast-text"></span>
+    <button type="button" id="toast-undo">Undo</button>
+  </div>
+
+  <script src="budget.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
