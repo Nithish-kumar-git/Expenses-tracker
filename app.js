@@ -1,291 +1,222 @@
-document.addEventListener('DOMContentLoaded', () => {
-    // Elements
-    const loginPage = document.getElementById('login-page');
-    const mainApp = document.getElementById('main-app');
-    const loginForm = document.getElementById('login-form');
-    const usernameInput = document.getElementById('username');
-    const passwordInput = document.getElementById('password');
-    const generatePasswordBtn = document.getElementById('generate-password');
-    const logoutBtn = document.getElementById('logout-btn');
-  
-    const navLinks = document.querySelectorAll('.nav-link');
-    const pages = document.querySelectorAll('.page-content');
-  
-    const totalIncomeEl = document.getElementById('total-income');
-    const totalExpensesEl = document.getElementById('total-expenses');
-    const balanceEl = document.getElementById('balance');
-  
-    const incomeForm = document.getElementById('income-form');
-    const incomeDescriptionInput = document.getElementById('income-description');
-    const incomeAmountInput = document.getElementById('income-amount');
-    const incomeList = document.getElementById('income-list');
-  
-    const expensesForm = document.getElementById('expenses-form');
-    const expenseDescriptionInput = document.getElementById('expense-description');
-    const expenseAmountInput = document.getElementById('expense-amount');
-    const expensesList = document.getElementById('expenses-list');
-  
-    const transactionList = document.getElementById('transaction-list');
-  
-    // Data keys for localStorage
-    const STORAGE_KEY = 'budgetAppData';
-    const USER_KEY = 'budgetAppUser';
-  
-    // State
-    let budgetData = {
-      income: [],
-      expenses: [],
-    };
-  
-    let currentUser = null;
-  
-    // --- Password Generator ---
-    function generatePassword(length = 12) {
-      const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+{}:"<>?|[];\',./`~';
-      let password = '';
-      for (let i = 0; i < length; i++) {
-        password += chars.charAt(Math.floor(Math.random() * chars.length));
-      }
-      return password;
-    }
-  
-    generatePasswordBtn.addEventListener('click', () => {
-      const newPassword = generatePassword();
-      passwordInput.value = newPassword;
+(() => {
+  const $ = id => document.getElementById(id);
+  // Same keys as the first version, so existing entries keep working.
+  const USER_KEY = 'budgetAppUser';
+  const dataKey = name => `budgetAppData_${name}`;
+
+  let profile = null;
+  let data = null;
+  let period = Budget.monthKey(Date.now());
+  let undo = null;
+  let toastTimer;
+
+  const money = value => new Intl.NumberFormat(data.currency === 'INR' ? 'en-IN' : 'en-US',
+    { style: 'currency', currency: data.currency }).format(value);
+  const monthName = key => new Date(`${key}-01T12:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // --- Profile ---
+  function open(name) {
+    let loaded;
+    try { loaded = Budget.parse(localStorage.getItem(dataKey(name))); }
+    catch { toast('That budget could not be read, so it was left untouched. Try another name.'); return showWelcome(); }
+    profile = name;
+    data = loaded;
+    localStorage.setItem(USER_KEY, name);
+    $('switch-profile').textContent = `${name} · Switch`;
+    $('currency').value = data.currency;
+    $('welcome').hidden = true;
+    $('app').hidden = false;
+    resetEntryForm();
+    showPage('overview');
+    render();
+  }
+
+  function showWelcome() {
+    profile = data = null;
+    localStorage.removeItem(USER_KEY);
+    $('app').hidden = true;
+    $('welcome').hidden = false;
+    $('profile-name').value = '';
+    $('profile-name').focus();
+  }
+
+  function save() {
+    try { localStorage.setItem(dataKey(profile), JSON.stringify(data)); return true; }
+    catch { toast('Could not save. Your browser storage may be full or blocked.'); return false; }
+  }
+
+  // --- Rendering ---
+  function showPage(id) {
+    document.querySelectorAll('.page').forEach(page => { page.hidden = page.id !== id; });
+    document.querySelectorAll('.tab').forEach(tab => {
+      if (tab.dataset.page === id) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
     });
-  
-    // --- Login Logic ---
-    loginForm.addEventListener('submit', e => {
-      e.preventDefault();
-      const username = usernameInput.value.trim();
-      const password = passwordInput.value;
-  
-      if (!username || !password) {
-        alert('Please enter both username and password.');
-        return;
-      }
-  
-      // For demo: simple login, store user in localStorage
-      currentUser = username;
-      localStorage.setItem(USER_KEY, currentUser);
-  
-      loadBudgetData();
-      showMainApp();
-    });
-  
-    // --- Logout Logic ---
-    logoutBtn.addEventListener('click', () => {
-      currentUser = null;
-      localStorage.removeItem(USER_KEY);
-      budgetData = { income: [], expenses: [] };
-      clearInputs();
-      showLoginPage();
-    });
-  
-    // --- Show / Hide Pages ---
-    function showLoginPage() {
-      loginPage.classList.add('active');
-      mainApp.classList.add('hidden');
-      mainApp.classList.remove('active');
-      clearInputs();
+  }
+
+  function render() {
+    renderOverview();
+    renderHistory();
+  }
+
+  function renderOverview() {
+    const rows = Budget.all(data);
+    const thisMonth = Budget.monthKey(Date.now());
+    const months = [...new Set([thisMonth, ...rows.map(r => Budget.monthKey(r.entry.date))])].sort().reverse();
+    if (period !== 'all' && !months.includes(period)) period = thisMonth;
+    $('period').replaceChildren(...months.map(m => new Option(monthName(m), m)), new Option('All time', 'all'));
+    $('period').value = period;
+    $('period-title').textContent = period === 'all' ? 'All time' : monthName(period);
+
+    const visible = Budget.inPeriod(rows, period);
+    const totals = Budget.totals(visible);
+    $('total-income').textContent = money(totals.income);
+    $('total-expenses').textContent = money(totals.expenses);
+    $('balance').textContent = money(totals.balance);
+
+    const groups = Budget.byCategory(visible);
+    $('categories').replaceChildren(...groups.map(group => {
+      const item = el('li');
+      const share = Math.round(group.total / totals.expenses * 100);
+      const head = el('div', 'bar-head');
+      head.append(el('span', '', group.name), el('span', 'num', `${money(group.total)} · ${share}%`));
+      const track = el('div', 'track');
+      const fill = el('div', 'fill');
+      fill.style.width = `${group.total / groups[0].total * 100}%`;
+      track.append(fill);
+      item.append(head, track);
+      return item;
+    }));
+    if (!groups.length) $('categories').append(el('li', 'empty', 'No expenses in this period. Add one and it will show up here by category.'));
+  }
+
+  function renderHistory() {
+    const search = $('search').value.trim().toLowerCase();
+    const type = $('filter-type').value;
+    const everything = Budget.all(data);
+    const rows = everything.filter(r => (type === 'all' || r.type === type) &&
+      r.entry.description.toLowerCase().includes(search));
+    $('entries').replaceChildren(...rows.map(row => {
+      const item = el('li');
+      const text = el('div', 'entry-text');
+      const date = new Date(row.entry.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      text.append(el('span', 'entry-title', row.entry.description),
+        el('span', 'entry-meta', [date, row.entry.category].filter(Boolean).join(' · ')));
+      const remove = el('button', 'quiet', 'Delete');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `Delete ${row.entry.description}`);
+      remove.addEventListener('click', () => removeEntry(row));
+      item.append(text, el('span', `num ${row.type}`, `${row.type === 'income' ? '+' : '−'}${money(row.entry.amount)}`), remove);
+      return item;
+    }));
+    if (!rows.length) $('entries').append(el('li', 'empty', everything.length ? 'No entries match.' : 'No entries yet. Add your first one on the Overview page.'));
+  }
+
+  // --- Entries ---
+  const entryType = () => document.querySelector('input[name=type]:checked').value;
+
+  function syncType() {
+    $('category').replaceChildren(...Budget.CATEGORIES[entryType()].map(name => new Option(name)));
+    $('entry-submit').textContent = `Add ${entryType()}`;
+  }
+
+  function today() {
+    const d = new Date();
+    return `${Budget.monthKey(d)}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function resetEntryForm() {
+    $('entry-form').reset();
+    $('date').value = today();
+    $('entry-error').hidden = true;
+    syncType();
+  }
+
+  $('entry-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const amount = Math.round(Number($('amount').value) * 100) / 100;
+    const description = $('description').value.trim();
+    const day = $('date').value;
+    const problem = !(amount > 0) ? ['amount', 'Enter an amount above zero.']
+      : !description ? ['description', 'Add a short description.']
+      : !day ? ['date', 'Choose a date.'] : null;
+    $('entry-error').hidden = !problem;
+    if (problem) {
+      $('entry-error').textContent = problem[1];
+      $(problem[0]).focus();
+      return;
     }
-  
-    function showMainApp() {
-      loginPage.classList.remove('active');
-      mainApp.classList.remove('hidden');
-      mainApp.classList.add('active');
-      setActivePage('budget-summary');
-      renderAll();
-    }
-  
-    function setActivePage(pageId) {
-      pages.forEach(page => {
-        page.classList.toggle('active', page.id === pageId);
-      });
-      navLinks.forEach(link => {
-        link.classList.toggle('active', link.dataset.page === pageId);
-      });
-    }
-  
-    // Navigation clicks
-    navLinks.forEach(link => {
-      link.addEventListener('click', e => {
-        e.preventDefault();
-        const pageId = link.dataset.page;
-        setActivePage(pageId);
-      });
-    });
-  
-    // --- Data Persistence ---
-    function saveBudgetData() {
-      if (!currentUser) return;
-      localStorage.setItem(STORAGE_KEY + '_' + currentUser, JSON.stringify(budgetData));
-    }
-  
-    function loadBudgetData() {
-      if (!currentUser) return;
-      const data = localStorage.getItem(STORAGE_KEY + '_' + currentUser);
-      if (data) {
-        budgetData = JSON.parse(data);
-      } else {
-        budgetData = { income: [], expenses: [] };
-      }
-    }
-  
-    // --- Render Functions ---
-    function renderAll() {
-      renderSummary();
-      renderIncomeList();
-      renderExpensesList();
-      renderTransactionHistory();
-    }
-  
-    function renderSummary() {
-      const totalIncome = budgetData.income.reduce((sum, item) => sum + item.amount, 0);
-      const totalExpenses = budgetData.expenses.reduce((sum, item) => sum + item.amount, 0);
-      const balance = totalIncome - totalExpenses;
-  
-      totalIncomeEl.textContent = totalIncome.toFixed(2) + ' USD';
-      totalExpensesEl.textContent = totalExpenses.toFixed(2) + ' USD';
-      balanceEl.textContent = balance.toFixed(2) + ' USD';
-    }
-  
-    function renderIncomeList() {
-      incomeList.innerHTML = '';
-      if (budgetData.income.length === 0) {
-        incomeList.innerHTML = '<li>No income entries</li>';
-        return;
-      }
-      budgetData.income.forEach((item, index) => {
-        const li = document.createElement('li');
-        li.className = 'income';
-        li.textContent = `${item.description} - ${item.amount.toFixed(2)} USD`;
-        // Add delete button
-        const delBtn = document.createElement('button');
-        delBtn.textContent = 'Delete';
-        delBtn.className = 'delete-btn';
-        delBtn.addEventListener('click', () => {
-          budgetData.income.splice(index, 1);
-          saveBudgetData();
-          renderAll();
-        });
-        li.appendChild(delBtn);
-        incomeList.appendChild(li);
-      });
-    }
-  
-    function renderExpensesList() {
-      expensesList.innerHTML = '';
-      if (budgetData.expenses.length === 0) {
-        expensesList.innerHTML = '<li>No expense entries</li>';
-        return;
-      }
-      budgetData.expenses.forEach((item, index) => {
-        const li = document.createElement('li');
-        li.className = 'expense';
-        li.textContent = `${item.description} - ${item.amount.toFixed(2)} USD`;
-        // Add delete button
-        const delBtn = document.createElement('button');
-        delBtn.textContent = 'Delete';
-        delBtn.className = 'delete-btn';
-        delBtn.addEventListener('click', () => {
-          budgetData.expenses.splice(index, 1);
-          saveBudgetData();
-          renderAll();
-        });
-        li.appendChild(delBtn);
-        expensesList.appendChild(li);
-      });
-    }
-  
-    function renderTransactionHistory() {
-      transactionList.innerHTML = '';
-      const allTransactions = [
-        ...budgetData.income.map(i => ({ ...i, type: 'income' })),
-        ...budgetData.expenses.map(e => ({ ...e, type: 'expense' })),
-      ];
-      if (allTransactions.length === 0) {
-        transactionList.innerHTML = '<li>No transactions</li>';
-        return;
-      }
-      // Sort by date descending (newest first)
-      allTransactions.sort((a, b) => b.date - a.date);
-  
-      allTransactions.forEach(item => {
-        const li = document.createElement('li');
-        li.className = item.type === 'income' ? 'income' : 'expense';
-        const dateStr = new Date(item.date).toLocaleDateString('en-US');
-        li.textContent = `[${dateStr}] ${item.description} - ${item.amount.toFixed(2)} USD`;
-        transactionList.appendChild(li);
-      });
-    }
-  
-    // --- Add Income ---
-    incomeForm.addEventListener('submit', e => {
-      e.preventDefault();
-      const description = incomeDescriptionInput.value.trim();
-      const amount = parseFloat(incomeAmountInput.value);
-      if (!description || isNaN(amount) || amount <= 0) {
-        alert('Please enter a valid income description and amount.');
-        return;
-      }
-      budgetData.income.push({
-        description,
-        amount,
-        date: Date.now(),
-      });
-      saveBudgetData();
-      incomeDescriptionInput.value = '';
-      incomeAmountInput.value = '';
-      renderAll();
-    });
-  
-    // --- Add Expense ---
-    expensesForm.addEventListener('submit', e => {
-      e.preventDefault();
-      const description = expenseDescriptionInput.value.trim();
-      const amount = parseFloat(expenseAmountInput.value);
-      if (!description || isNaN(amount) || amount <= 0) {
-        alert('Please enter a valid expense description and amount.');
-        return;
-      }
-      budgetData.expenses.push({
-        description,
-        amount,
-        date: Date.now(),
-      });
-      saveBudgetData();
-      expenseDescriptionInput.value = '';
-      expenseAmountInput.value = '';
-      renderAll();
-    });
-  
-    // --- Clear inputs on logout ---
-    function clearInputs() {
-      usernameInput.value = '';
-      passwordInput.value = '';
-      incomeDescriptionInput.value = '';
-      incomeAmountInput.value = '';
-      expenseDescriptionInput.value = '';
-      expenseAmountInput.value = '';
-      incomeList.innerHTML = '';
-      expensesList.innerHTML = '';
-      transactionList.innerHTML = '';
-      totalIncomeEl.textContent = '0 USD';
-      totalExpensesEl.textContent = '0 USD';
-      balanceEl.textContent = '0 USD';
-    }
-  
-    // --- Auto-login if user saved ---
-    window.addEventListener('load', () => {
-      const savedUser = localStorage.getItem(USER_KEY);
-      if (savedUser) {
-        currentUser = savedUser;
-        loadBudgetData();
-        showMainApp();
-      } else {
-        showLoginPage();
-      }
-    });
+    const type = entryType();
+    const list = data[Budget.LISTS[type]];
+    const entry = { description, amount, date: day === today() ? Date.now() : new Date(`${day}T12:00:00`).getTime(), category: $('category').value };
+    list.push(entry);
+    if (!save()) { list.pop(); return; }
+    period = Budget.monthKey(entry.date);
+    $('amount').value = $('description').value = '';
+    $('amount').focus();
+    render();
+    toast(`Added ${money(amount)} to ${monthName(period)}.`);
   });
-  
+
+  function removeEntry({ type, entry }) {
+    const list = data[Budget.LISTS[type]];
+    const index = list.indexOf(entry);
+    list.splice(index, 1);
+    if (!save()) { list.splice(index, 0, entry); return; }
+    render();
+    toast(`Deleted ${entry.description}.`, () => { list.splice(index, 0, entry); save(); render(); });
+  }
+
+  function toast(message, onUndo) {
+    clearTimeout(toastTimer);
+    undo = onUndo || null;
+    $('toast-text').textContent = message;
+    $('toast-undo').hidden = !undo;
+    $('toast').hidden = false;
+    toastTimer = setTimeout(hideToast, undo ? 8000 : 4000);
+  }
+  function hideToast() { $('toast').hidden = true; undo = null; }
+
+  // --- Events ---
+  $('profile-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const name = $('profile-name').value.trim();
+    if (name) open(name);
+  });
+  $('switch-profile').addEventListener('click', () => { hideToast(); showWelcome(); });
+  document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => showPage(tab.dataset.page)));
+  document.querySelectorAll('input[name=type]').forEach(radio => radio.addEventListener('change', syncType));
+  $('period').addEventListener('change', () => { period = $('period').value; renderOverview(); });
+  $('search').addEventListener('input', renderHistory);
+  $('filter-type').addEventListener('change', renderHistory);
+  $('toast-undo').addEventListener('click', () => { const action = undo; hideToast(); if (action) action(); });
+
+  $('currency').addEventListener('change', () => { data.currency = $('currency').value; save(); render(); });
+  $('export').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(['\ufeff', Budget.csv(Budget.all(data))], { type: 'text/csv' }));
+    link.download = 'home-budget.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+
+  $('password-length').addEventListener('input', () => { $('length-value').value = $('password-length').value; });
+  $('generate').addEventListener('click', () => {
+    $('password').value = Budget.password(Number($('password-length').value));
+    $('copy').disabled = false;
+  });
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('password').value); toast('Password copied.'); }
+    catch { toast('Copying is blocked. Select the password and copy it yourself.'); }
+  });
+
+  const saved = localStorage.getItem(USER_KEY);
+  if (saved) open(saved); else showWelcome();
+})();
