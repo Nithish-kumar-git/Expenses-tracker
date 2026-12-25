@@ -1,6 +1,12 @@
+![Home Budget: income and expenses, private to your browser](docs/header.jpg)
+
 # Home Budget
 
-A small income and expense tracker that runs entirely in the browser. [Open the app](https://nithish-kumar-git.github.io/Expenses-tracker/).
+A small income and expense tracker that runs entirely in the browser.
+
+**[Open the app](https://nithish-kumar-git.github.io/Expenses-tracker/)** · [Case study](https://nithish-portfolio-seven.vercel.app/work/budget/)
+
+[![CI](https://github.com/Nithish-kumar-git/Expenses-tracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Nithish-kumar-git/Expenses-tracker/actions/workflows/ci.yml)
 
 ![Overview page with monthly totals, an entry form and spending by category](docs/screenshot.png)
 
@@ -27,4 +33,9 @@ Open `index.html` in a browser. There is nothing to install or build.
 node --test tests/*.test.js   # needs Node 20 or later
 ```
 
-`budget.js` holds the calculations and is what the tests cover. `app.js` handles the page.
+`budget.js` holds the calculations and is what the tests cover. `app.js` handles the page. A push to `main` runs the tests and publishes the site with GitHub Pages.
+
+## History
+
+- **22 Dec 2026** Redesigned, with categories, CSV export, tests and a corrected password generator ([#3](https://github.com/Nithish-kumar-git/Expenses-tracker/pull/3)).
+- **30 Apr 2025** First version.
